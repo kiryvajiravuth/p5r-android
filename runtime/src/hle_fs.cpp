@@ -4,7 +4,9 @@
 //   cache: -> private/user/cache<index>
 #include <cctype>
 #include <algorithm>
+#include <array>
 #include <cerrno>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -576,6 +578,32 @@ void GetFileSize(CPU& c) {  // (s64* out, FileHandle)
     c.x[0] = kOk;
 }
 
+static uint64_t slow_load_cfg(int kind) {
+    static const uint64_t cfg[3] = [] {
+        uint64_t ms_per_mb = 0, min_bytes = 256 * 1024, max_ms = 40;
+        if (const char* e = std::getenv("NX_SLOW_LOAD_MS_PER_MB")) {
+            char* end = nullptr;
+            unsigned long long v = std::strtoull(e, &end, 10);
+            if (end != e) ms_per_mb = (uint64_t)v;
+        } else if (const char* e2 = std::getenv("NX_SLOW_LOAD")) {
+            if (e2[0] == '1' || std::strcmp(e2, "true") == 0) ms_per_mb = 12;
+        }
+        if (const char* e = std::getenv("NX_SLOW_LOAD_MIN_KB")) {
+            char* end = nullptr;
+            unsigned long long v = std::strtoull(e, &end, 10);
+            if (end != e && v > 0) min_bytes = (uint64_t)v * 1024;
+        }
+        if (const char* e = std::getenv("NX_SLOW_LOAD_MAX_MS")) {
+            char* end = nullptr;
+            unsigned long long v = std::strtoull(e, &end, 10);
+            if (end != e) max_ms = (uint64_t)v;
+        }
+        if (ms_per_mb > 0) log("fs: slow-load pacing enabled (%llu ms/MB, min %llu KB, max %llu ms)", (unsigned long long)ms_per_mb, (unsigned long long)(min_bytes / 1024), (unsigned long long)max_ms);
+        return std::array<uint64_t,3>{ms_per_mb, min_bytes, max_ms};
+    }();
+    return kind < 3 ? cfg[kind] : 0;
+}
+
 uint64_t read_at(const File& file, int64_t off, uint64_t buf, uint64_t size) {
     if (file.virt) {
         if (off < 0 || uint64_t(off) >= file.virt->size()) return 0;
@@ -596,6 +624,17 @@ uint64_t read_at(const File& file, int64_t off, uint64_t buf, uint64_t size) {
         std::lock_guard lk(m);
         uint64_t k = ++reads[file.path];
         if (k <= 3 || k % 50 == 0) log("fs: stream read #%llu %s at %lld", (unsigned long long)k, file.path.c_str(), (long long)off);
+    }
+    uint64_t pace_ms_per_mb = slow_load_cfg(0);
+    if (pace_ms_per_mb > 0 && n >= slow_load_cfg(1)) {
+        bool audio = file.path.find(".bwav") != std::string::npos || file.path.find(".awb") != std::string::npos || file.path.find(".acb") != std::string::npos;
+        if (!audio) {
+            uint64_t delay_ms = (n * pace_ms_per_mb) / (1024 * 1024);
+            uint64_t max_ms = slow_load_cfg(2);
+            if (delay_ms < 1) delay_ms = 1;
+            if (delay_ms > max_ms) delay_ms = max_ms;
+            plat::sleep_ns((int64_t)delay_ms * 1000 * 1000);
+        }
     }
     if (ms >= 30)
         log("fs: slow read %s: %llu bytes at %lld took %llu ms", file.path.c_str(), (unsigned long long)size,
