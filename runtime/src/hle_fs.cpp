@@ -579,7 +579,7 @@ void GetFileSize(CPU& c) {  // (s64* out, FileHandle)
 }
 
 static uint64_t slow_load_cfg(int kind) {
-    static const uint64_t cfg[3] = [] {
+    static const std::array<uint64_t, 3> cfg = [] {
         uint64_t ms_per_mb = 0, min_bytes = 256 * 1024, max_ms = 40;
         if (const char* e = std::getenv("NX_SLOW_LOAD_MS_PER_MB")) {
             char* end = nullptr;
