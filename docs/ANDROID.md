@@ -34,6 +34,7 @@ swapchain under the game.
 | `center_hud` | 0 | 1: HUD kept in the central 16:9 area |
 | `Letterbox`, `UseSideBarArt`, `NoBorder`, `SwapInterval`, `NoFixedStep` | | engine settings, set as is |
 | `trace` | 0 | 1: log file system calls and SVCs (slow) |
+| `slow_load` | 0 | 1: pace large non-audio file reads (12 ms/MB, at most 40 ms per read) |
 
 Diagnostics while it runs: `touch Hades/dump_threads` logs every guest thread; `echo 20 > Hades/profile` samples
 every thread's host pc for 20 s into `Hades/profile.txt`. The log (`Hades/nx.log`, previous run in `nx.log.prev`)

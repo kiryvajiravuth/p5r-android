@@ -587,6 +587,8 @@ static uint64_t slow_load_cfg(int kind) {
             if (end != e) ms_per_mb = (uint64_t)v;
         } else if (const char* e2 = std::getenv("NX_SLOW_LOAD")) {
             if (e2[0] == '1' || std::strcmp(e2, "true") == 0) ms_per_mb = 12;
+        } else if (plat::setting("slow_load") == "1") {
+            ms_per_mb = 12;
         }
         if (const char* e = std::getenv("NX_SLOW_LOAD_MIN_KB")) {
             char* end = nullptr;
