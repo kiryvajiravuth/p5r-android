@@ -194,6 +194,17 @@ Kind kind(uint32_t nvn) {
 }  // namespace
 
 bool bc_view_format(const GpuImage& img, uint32_t nvn, VkFormat& out) {
+    if (img.is_astc) {
+        if (nvn && nvn != img.nvn_format) {
+            uint32_t bw = 1, bh = 1, by = 4;
+            format_block(nvn, bw, bh, by);
+            if (bw != 4 || bh != 4 || by != 16) return false;
+        }
+        uint32_t f = nvn ? nvn : img.nvn_format;
+        bool srgb = f >= 0x45 && f <= 0x48 ? true : f == 0x4e;
+        out = srgb ? VK_FORMAT_ASTC_4x4_SRGB_BLOCK : VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
+        return true;
+    }
     if (!bc_host_decode(img.nvn_format)) return false;
     // A view of a decoded image: the decoded format of the view's BC format when it decodes to the same texel size
     // (BC7 UNORM seen as BC7 sRGB), else the image's own.

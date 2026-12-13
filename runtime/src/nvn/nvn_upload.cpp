@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "nvn_astc.h"
+#include "nvn_astc_pack.h"
 #include "nvn_pipeline.h"
 #include "nvn_tiling.h"
 #include "platform.h"
@@ -264,6 +265,33 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
         return;
     }
     if (decode) {  // every level's blocks -> texels, tightly packed, then copied as an uncompressed image
+        if (img.is_astc) {  // the side pack carries this texture's ASTC blocks: copy them, no decode
+            std::vector<uint64_t> offs(levels.size() + 1, 0);
+            for (uint32_t k = 0; k < levels.size(); k++)
+                offs[k + 1] = offs[k] + uint64_t((levels[k].width + 3) / 4) * ((levels[k].height + 3) / 4) *
+                                             img.layers * 16;
+            Upload u;
+            bool ok = offs.back() == img.astc.size;
+            if (ok) u = texture_stage(offs.back());
+            if (ok && u.ptr && astc_pack_read(img.astc, 0, u.ptr, offs.back())) {
+                for (uint32_t k = 0; k < levels.size(); k++) {
+                    VkBufferImageCopy r{};
+                    r.bufferOffset = u.offset + offs[k];
+                    r.imageSubresource = {img.aspect, k, 0, img.layers};
+                    r.imageExtent = {levels[k].width, levels[k].height, 1u};
+                    copies.push_back(r);
+                }
+                transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                         uint32_t(copies.size()), copies.data());
+                return;
+            }
+            static bool sloppy = false;
+            if (!sloppy) sloppy = true, log("nvn/vk: ASTC pack entry failed to upload (%llu of %llu bytes)",
+                                            (unsigned long long)offs.back(), (unsigned long long)img.astc.size);
+            clear_image(cb, img);
+            return;
+        }
         uint32_t tb = bc_decoded_bytes(t.format), slices = img.view_type == VK_IMAGE_VIEW_TYPE_3D ? layers : img.layers;
         uint64_t total = 0;
         for (const auto& l : levels) total += uint64_t(l.width) * l.height * slices * tb;
@@ -311,6 +339,11 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
 
 bool upload_region(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint32_t level, uint32_t layer0,
                    const int32_t region[6], const uint8_t* src) {
+    if (img.is_astc) {
+        static bool logged = false;
+        if (!logged) logged = true, log("nvn/vk: buffer-to-texture copy into an ASTC side-pack texture: not replayed");
+        return false;
+    }
     uint32_t bw = 1, bh = 1, bytes = 4;
     format_block(t.format, bw, bh, bytes);
     const bool is3d = img.view_type == VK_IMAGE_VIEW_TYPE_3D;

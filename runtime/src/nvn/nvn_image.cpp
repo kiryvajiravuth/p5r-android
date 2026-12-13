@@ -159,6 +159,16 @@ GpuImage* image_of(uint64_t guest) {
     img->format = bc_host_decode(t->format) ? bc_decoded_format(t->format) : vk_format(t->format);  // nvn_bc.cpp
     img->nvn_format = t->format;
     img->uw = t->uw;
+    const bool hud = hud_1080_texture(*t), low3d = low_3d_texture(*t);
+    uint32_t fbw = 1, fbh = 1, fby = 4;
+    if (t->format) format_block(t->format, fbw, fbh, fby);
+    if (astc_pack_enabled() && astc_native() && t->target == 1 && t->samples <= 1 && !t->stride && t->levels <= 1 &&
+        !hud && !low3d && bc_host_decode(t->format) && fbw == 4 && fbh == 4 && fby == 16 &&
+        astc_pack_probe_texture(t->memory, t->storage_size, t->width, t->height, t->block_height_gobs, img->astc)) {
+        img->is_astc = true;
+        bool srgb = t->format >= 0x45 && t->format <= 0x48 ? true : t->format == 0x4e;
+        img->format = srgb ? VK_FORMAT_ASTC_4x4_SRGB_BLOCK : VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
+    }
     if (t->format == 0x1 && t->pool_swizzle == 0x02010101u) {
         img->format = VK_FORMAT_R8G8B8A8_UNORM;
         img->alpha_from_r = true;
@@ -172,8 +182,8 @@ GpuImage* image_of(uint64_t guest) {
     img->width = std::max(1u, t->width);
     img->height = (t->target == 0 || t->target == 3) && !one_d ? 1u : std::max(1u, t->height);
     img->levels = std::max(1u, t->levels);
-    if (hud_1080_texture(*t)) img->hud = true, img->width = uint32_t(hud_up(1280)), img->height = uint32_t(hud_up(720));
-    if (low_3d_texture(*t)) {
+    if (hud) img->hud = true, img->width = uint32_t(hud_up(1280)), img->height = uint32_t(hud_up(720));
+    if (low3d) {
         img->low_3d = true;
         img->width = std::max(1u, (t->width * 3) / 4);   // 960->720, 480->360, 240->180
         img->height = std::max(1u, (t->height * 3) / 4); // 540->405, 270->202, 135->101

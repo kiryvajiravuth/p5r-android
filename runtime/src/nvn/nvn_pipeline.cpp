@@ -1283,7 +1283,8 @@ GpuImage* ensure_contents(VkCommandBuffer cb, uint64_t texture) {
     if (img->layout == VK_IMAGE_LAYOUT_UNDEFINED) {  // never written: black, not garbage
         transition(cb, *img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkImageSubresourceRange r{img->aspect, 0, img->levels, 0, img->layers};
-        if (img->aspect == VK_IMAGE_ASPECT_COLOR_BIT) {
+        if (img->aspect == VK_IMAGE_ASPECT_COLOR_BIT &&
+            !(img->format >= VK_FORMAT_BC1_RGB_UNORM_BLOCK && img->format <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK)) {
             VkClearColorValue v{};
             p_vkCmdClearColorImage(cb, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &r);
         }

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "nvn.h"
+#include "nvn_astc_pack.h"
 #include "vk_gen.h"
 
 namespace nx::nvn {
@@ -37,6 +38,8 @@ struct GpuImage {
     // without swizzle. MoltenVK returned alpha 0 for that view swizzle on a 2D-array view, so all text was invisible.
     bool alpha_from_r = false;
     uint32_t nvn_format = 0;  // the texture's NVN format
+    bool is_astc = false;     // uploaded as ASTC blocks from the side pack (nvn_astc_pack.cpp)
+    AstcPackEntry astc;
     bool uw = false;          // NX_ULTRAWIDE: a widened render target (nvn_ultrawide.cpp)
     bool hud = false;         // NX_HUD_1080: a 1280x720 render target made at 1920x1080 or 1600x900 (hud_1080_texture)
     bool shadow = false;      // NX_MALI_LOW_SHADOWS: 0.5x downscaled shadow depth map

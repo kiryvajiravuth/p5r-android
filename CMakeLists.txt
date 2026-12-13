@@ -49,6 +49,10 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(astc_test tests/astc_test.cpp runtime/src/nvn/nvn_astc.cpp)
     target_include_directories(astc_test PRIVATE runtime/src/nvn)
     add_test(NAME astc COMMAND astc_test --selftest)
+    add_executable(astc_pack_test tests/astc_pack_test.cpp runtime/src/nvn/nvn_astc_pack.cpp
+                   runtime/src/nvn/nvn_tiling.cpp)
+    target_include_directories(astc_pack_test PRIVATE runtime/src/nvn)
+    add_test(NAME astc_pack COMMAND astc_pack_test --selftest)
     add_executable(media_image_test tests/media_image_test.cpp)
     target_include_directories(media_image_test PRIVATE runtime/src)
     add_test(NAME media_image COMMAND media_image_test)
@@ -177,6 +181,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_pipeline_cache.cpp
     runtime/src/nvn/nvn_upload.cpp
     runtime/src/nvn/nvn_astc.cpp
+    runtime/src/nvn/nvn_astc_pack.cpp
     runtime/src/nvn/nvn_spirv_patch.cpp
     runtime/src/nvn/nvn_spirv_clip.cpp
     runtime/src/nvn/nvn_ultrawide.cpp
