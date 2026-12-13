@@ -340,9 +340,40 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
 bool upload_region(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint32_t level, uint32_t layer0,
                    const int32_t region[6], const uint8_t* src) {
     if (img.is_astc) {
-        static bool logged = false;
-        if (!logged) logged = true, log("nvn/vk: buffer-to-texture copy into an ASTC side-pack texture: not replayed");
-        return false;
+        const bool is3d = img.view_type == VK_IMAGE_VIEW_TYPE_3D;
+        const uint32_t ax = uint32_t(std::max(region[0], 0)), ay = uint32_t(std::max(region[1], 0));
+        const uint32_t aw = uint32_t(std::max(region[3], 1)), ah = uint32_t(std::max(region[4], 1));
+        // The side pack holds one full level-0 layer of 4x4 blocks: only that whole copy can take it.
+        if (level != 0 || img.levels != 1 || img.layers != 1 || is3d || ax != 0 || ay != 0 || region[2] > 0 ||
+            region[5] > 1 || aw < img.width || ah < img.height) {
+            static bool logged = false;
+            if (!logged) logged = true, log("nvn/vk: ASTC side-pack texture copy is not a full level 0: not replayed");
+            return false;
+        }
+        const uint64_t bytes = uint64_t((img.width + 3) / 4) * ((img.height + 3) / 4) * 16;
+        if (img.astc.size != bytes) {
+            static bool logged = false;
+            if (!logged) logged = true, log("nvn/vk: ASTC side-pack size mismatch (%llu of %llu bytes)",
+                                            (unsigned long long)img.astc.size, (unsigned long long)bytes);
+            clear_image(cb, img);
+            return false;
+        }
+        Upload u = texture_stage(bytes);
+        if (!u.ptr || !astc_pack_read(img.astc, 0, u.ptr, bytes)) {
+            clear_image(cb, img);
+            return false;
+        }
+        VkBufferImageCopy r{};
+        r.bufferOffset = u.offset;
+        r.imageSubresource = {img.aspect, 0, 0, 1};
+        r.imageExtent = {img.width, img.height, 1u};
+        transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
+        static uint64_t hits = 0;
+        if (++hits == 1 || hits % 256 == 0)
+            log("nvn/vk: %llu textures taken from the ASTC side pack (this one %ux%u, %llu bytes)",
+                (unsigned long long)hits, img.width, img.height, (unsigned long long)bytes);
+        return true;
     }
     uint32_t bw = 1, bh = 1, bytes = 4;
     format_block(t.format, bw, bh, bytes);

@@ -124,10 +124,20 @@ bool low_3d_texture(const Texture& t) {
     return false;
 }
 
-GpuImage* image_of(uint64_t guest) {
+GpuImage* image_of(uint64_t guest) { return image_of(guest, nullptr); }
+
+GpuImage* image_of(uint64_t guest, const AstcPackEntry* astc_hit) {
     Texture* t = get<Texture>(guest);
     if (!t) return nullptr;
     if (t->image) return t->image.get();
+    const bool hud = hud_1080_texture(*t), low3d = low_3d_texture(*t);
+    uint32_t fbw = 1, fbh = 1, fby = 4;
+    if (t->format) format_block(t->format, fbw, fbh, fby);
+    // A side-pack match for the staging buffer this texture is being filled from: not shared or reused, made as ASTC.
+    const bool hint = astc_hit && astc_pack_enabled() && astc_native() && t->target == 1 && t->samples <= 1 &&
+                      !t->stride && t->levels <= 1 && !hud && !low3d && bc_host_decode(t->format) && fbw == 4 &&
+                      fbh == 4 && fby == 16 && astc_hit->width == t->width && astc_hit->height == t->height &&
+                      astc_hit->size > 0 && astc_hit->bw == 4 && astc_hit->bh == 4;
     uint32_t swizzle = uint32_t(t->swizzle[0]) | uint32_t(t->swizzle[1]) << 8 | uint32_t(t->swizzle[2]) << 16 |
                   uint32_t(t->swizzle[3]) << 24;
     // Swizzles apply when sampling (sampled_view, #44): neither the key's nor a pool view's keeps textures from sharing.
@@ -139,7 +149,7 @@ GpuImage* image_of(uint64_t guest) {
     // An R8 image widened for alpha-from-red keeps its own.
     static const bool old_rule = std::getenv("NX_SHARE_NO_POOL_SWIZZLE") != nullptr;  // bisecting
     bool widened = t->format == 0x1 && t->pool_swizzle == 0x02010101u;
-    if (share && t->memory && (old_rule ? t->pool_swizzle == 0 : !widened))
+    if (!hint && share && t->memory && (old_rule ? t->pool_swizzle == 0 : !widened))
         if (auto it = g_live_images.find(key); it != g_live_images.end())
             if (auto shared = it->second.lock(); shared && shared->image && !shared->alpha_from_r) {
                 static uint64_t shares = 0;
@@ -154,17 +164,18 @@ GpuImage* image_of(uint64_t guest) {
                 if (!keep && t->stride && !shared->rendered) t->mark_dirty(0, UINT64_MAX);
                 return shared.get();
             }
-    if ((t->image = reuse_image(*t))) return t->image.get();
+    if (!hint && (t->image = reuse_image(*t))) return t->image.get();
     auto img = std::make_shared<GpuImage>();
-    img->format = bc_host_decode(t->format) ? bc_decoded_format(t->format) : vk_format(t->format);  // nvn_bc.cpp
+    img->format = hint ? (astc_hit->srgb ? VK_FORMAT_ASTC_4x4_SRGB_BLOCK : VK_FORMAT_ASTC_4x4_UNORM_BLOCK)
+                       : (bc_host_decode(t->format) ? bc_decoded_format(t->format) : vk_format(t->format));  // nvn_bc.cpp
     img->nvn_format = t->format;
     img->uw = t->uw;
-    const bool hud = hud_1080_texture(*t), low3d = low_3d_texture(*t);
-    uint32_t fbw = 1, fbh = 1, fby = 4;
-    if (t->format) format_block(t->format, fbw, fbh, fby);
-    if (astc_pack_enabled() && astc_native() && t->target == 1 && t->samples <= 1 && !t->stride && t->levels <= 1 &&
-        !hud && !low3d && bc_host_decode(t->format) && fbw == 4 && fbh == 4 && fby == 16 &&
-        astc_pack_probe_texture(t->memory, t->storage_size, t->width, t->height, t->block_height_gobs, img->astc)) {
+    if (hint) {
+        img->is_astc = true;
+        img->astc = *astc_hit;
+    } else if (astc_pack_enabled() && astc_native() && t->target == 1 && t->samples <= 1 && !t->stride &&
+               t->levels <= 1 && !hud && !low3d && bc_host_decode(t->format) && fbw == 4 && fbh == 4 && fby == 16 &&
+               astc_pack_probe_texture(t->memory, t->storage_size, t->width, t->height, t->block_height_gobs, img->astc)) {
         img->is_astc = true;
         bool srgb = t->format >= 0x45 && t->format <= 0x48 ? true : t->format == 0x4e;
         img->format = srgb ? VK_FORMAT_ASTC_4x4_SRGB_BLOCK : VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
